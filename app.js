@@ -18,9 +18,7 @@ class ASCIIStream {
         this.setupEventListeners();
         
         // Set up user profile
-        const { username } = this.room.peers[this.room.clientId] || {};
-        document.getElementById('userInitial').textContent = username?.[0]?.toUpperCase() || '?';
-        document.getElementById('username').textContent = username || 'Guest';
+        this.updateUserProfile();
         
         this.loadStreams();
     }
@@ -37,12 +35,10 @@ class ASCIIStream {
         // Stream settings
         document.getElementById('asciiDensity').addEventListener('input', (e) => {
             document.getElementById('densityValue').textContent = e.target.value;
-            if (this.canvas) this.updateASCII();
         });
 
         document.getElementById('fontSize').addEventListener('input', (e) => {
             document.getElementById('fontSizeValue').textContent = e.target.value + 'px';
-            if (this.canvas) this.updateASCII();
         });
 
         // Stream controls
@@ -53,6 +49,9 @@ class ASCIIStream {
         document.getElementById('chatInput').addEventListener('keypress', (e) => {
             if (e.key === 'Enter') this.sendChat();
         });
+
+        // User profile
+        this.updateUserProfile();
 
         // Socket.io room events
         this.room.subscribeRoomState((state) => {
@@ -75,21 +74,34 @@ class ASCIIStream {
     async loadStreams() {
         const streamsGrid = document.getElementById('streamsGrid');
         
-        // Load live streams from room state
-        const liveStreams = Object.values(this.room.roomState.streams || {});
-        
-        if (liveStreams.length === 0) {
+        // Mock live streams
+        const mockStreams = [
+            {
+                id: 'stream_12345',
+                title: 'Pixel Art Creation',
+                streamer: 'pixelMaster',
+                viewers: 12
+            },
+            {
+                id: 'stream_67890',
+                title: 'Retro Gaming',
+                streamer: 'retroGamer',
+                viewers: 8
+            }
+        ];
+
+        if (mockStreams.length === 0) {
             streamsGrid.innerHTML = `
                 <div class="empty-state" style="grid-column: 1/-1">
                     <div class="empty-icon">🎥</div>
-                    <h3>No live streams right now</h3>
-                    <p>Be the first to start streaming real-time ASCII art!</p>
+                    <h3>No live streams</h3>
+                    <p>Be the first to start streaming!</p>
                 </div>
             `;
             return;
         }
 
-        streamsGrid.innerHTML = liveStreams.map(stream => `
+        streamsGrid.innerHTML = mockStreams.map(stream => `
             <div class="stream-card" onclick="app.joinStream('${stream.id}')">
                 <div class="stream-preview live">
                     <span class="live-badge">LIVE</span>
@@ -101,7 +113,7 @@ class ASCIIStream {
                     <h3 class="stream-title">${stream.title}</h3>
                     <div class="stream-meta">
                         <span>${stream.streamer}</span>
-                        <span>${stream.viewers || 0} watching</span>
+                        <span>${stream.viewers} watching</span>
                     </div>
                 </div>
             </div>
@@ -109,14 +121,16 @@ class ASCIIStream {
     }
 
     generateASCIIPreview(title) {
-        const lines = [
-            '╭─────────────────╮',
-            '│                 │',
-            '│  ' + title.padEnd(14).substr(0,14) + '  │',
-            '│                 │',
-            '╰─────────────────╯'
-        ];
-        return lines.join('<br>');
+        return `<div style="font-family: monospace; color: #00ff88; font-size: 10px; line-height: 1;">
+╭───────────────╮
+│     ▄██▄    │
+│   ▄████████   │
+│  ██████████  │
+│   █████████   │
+│    ██████    │
+│      ██      │
+╰───────────────╯
+        </div>`;
     }
 
     async startStream() {
@@ -172,21 +186,39 @@ class ASCIIStream {
     async getMediaStream(source) {
         let stream;
         
-        switch (source) {
-            case 'camera':
-                stream = await navigator.mediaDevices.getUserMedia({ 
-                    video: { width: 640, height: 360, frameRate: 30 }
-                });
-                break;
-            case 'screen':
-                stream = await navigator.mediaDevices.getDisplayMedia({ 
-                    video: { width: 640, height: 360, frameRate: 15 }
-                });
-                break;
-            default:
-                stream = await navigator.mediaDevices.getUserMedia({ 
-                    video: { width: 640, height: 360, frameRate: 30 }
-                });
+        try {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                throw new Error('Media devices not supported');
+            }
+
+            const constraints = {
+                video: {
+                    width: 320,
+                    height: 240,
+                    frameRate: 15
+                },
+                audio: false
+            };
+
+            switch (source) {
+                case 'screen':
+                    if (navigator.mediaDevices.getDisplayMedia) {
+                        stream = await navigator.mediaDevices.getDisplayMedia({
+                            video: { width: 640, height: 360 }
+                        });
+                    } else {
+                        throw new Error('Screen capture not supported');
+                    }
+                    break;
+                case 'custom':
+                case 'camera':
+                default:
+                    stream = await navigator.mediaDevices.getUserMedia(constraints);
+            }
+        } catch (error) {
+            console.error('Failed to access media:', error);
+            // Fallback to demo stream with placeholder video
+            stream = this.createDemoMediaStream();
         }
 
         this.mediaStream = stream;
@@ -202,6 +234,35 @@ class ASCIIStream {
 
         // Create ASCII canvas preview
         this.createASCIICanvas();
+    }
+
+    createDemoMediaStream() {
+        // Create a canvas-based demo stream for testing
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        const stream = canvas.captureStream(15);
+        
+        setInterval(() => {
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            const time = Date.now() / 1000;
+            const circles = 3;
+            for (let i = 0; i < circles; i++) {
+                ctx.beginPath();
+                ctx.arc(
+                    Math.sin(time + i) * 50 + 160,
+                    Math.cos(time + i) * 50 + 120,
+                    20 + Math.sin(time * 2 + i) * 10,
+                    0,
+                    Math.PI * 2
+                );
+                ctx.fillStyle = `hsl(${i * 120 + (time * 50) % 360}, 70%, 50%)`;
+                ctx.fill();
+            }
+        }, 1000 / 15);
+        
+        return stream;
     }
 
     createASCIICanvas() {
@@ -350,6 +411,16 @@ class ASCIIStream {
         // Update viewer counts based on who's watching what
         const viewers = Object.values(presence).filter(p => p.watching === this.currentStreamId).length;
         document.getElementById('viewerCount').textContent = viewers;
+    }
+
+    updateUserProfile() {
+        const userInfo = this.room.peers[this.room.clientId];
+        if (userInfo) {
+            document.getElementById('userInitial').textContent = userInfo.username?.[0]?.toUpperCase() || '?';
+            document.getElementById('username').textContent = userInfo.username || 'User';
+            document.getElementById('profileInitial').textContent = userInfo.username?.[0]?.toUpperCase() || '?';
+            document.getElementById('profileUsername').textContent = userInfo.username || 'User';
+        }
     }
 }
 
