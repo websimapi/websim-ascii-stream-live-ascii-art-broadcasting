@@ -94,7 +94,7 @@ class ASCIIStream {
                 <div class="stream-preview live">
                     <span class="live-badge">LIVE</span>
                     <div class="ascii-demo">
-                        ${generateASCIIPreview(stream.title)}
+                        ${this.generateASCIIPreview(stream.title)}
                     </div>
                 </div>
                 <div class="stream-info">
@@ -106,6 +106,17 @@ class ASCIIStream {
                 </div>
             </div>
         `).join('');
+    }
+
+    generateASCIIPreview(title) {
+        const lines = [
+            '╭─────────────────╮',
+            '│                 │',
+            '│  ' + title.padEnd(14).substr(0,14) + '  │',
+            '│                 │',
+            '╰─────────────────╯'
+        ];
+        return lines.join('<br>');
     }
 
     async startStream() {
@@ -194,13 +205,8 @@ class ASCIIStream {
     }
 
     createASCIICanvas() {
-        const asciiCanvas = document.createElement('canvas');
-        const asciiCtx = asciiCanvas.getContext('2d');
-        
         const updateASCII = () => {
             if (!this.isStreaming) return;
-            
-            asciiCtx.clearRect(0, 0, asciiCanvas.width, asciiCanvas.height);
             
             // Draw video frame to hidden canvas
             if (this.video && this.ctx) {
@@ -334,17 +340,6 @@ class ASCIIStream {
         return `stream_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     }
 
-    generateASCIIPreview(title) {
-        const lines = [
-            '╭─────────────────╮',
-            '│                 │',
-            '│  ' + title.padEnd(14).substr(0,14) + '  │',
-            '│                 │',
-            '╰─────────────────╯'
-        ];
-        return lines.join('\n');
-    }
-
     handleRoomUpdate(state) {
         if (state.streams) {
             this.loadStreams();
@@ -368,4 +363,3 @@ window.closeViewer = () => {
     document.getElementById('streamModal').style.display = 'none';
     app.room.updatePresence({ watching: null });
 };
-
