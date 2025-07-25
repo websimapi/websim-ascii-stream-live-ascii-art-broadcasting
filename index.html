@@ -161,7 +161,7 @@
                 <div class="modal-content stream-viewer">
                     <div class="modal-header">
                         <h3 id="viewerTitle">Stream Title</h3>
-                        <button class="close-btn" onclick="closeViewer()">×</button>
+                        <button class="close-btn" id="closeViewerBtn">×</button>
                     </div>
                     
                     <div class="stream-player">
@@ -188,7 +188,7 @@
                         
                         <div class="chat-input">
                             <input type="text" id="chatInput" placeholder="Type a message..." maxlength="200">
-                            <button class="send-btn" onclick="sendChat()">Send</button>
+                            <button class="send-btn" id="sendChatBtn">Send</button>
                         </div>
                     </div>
                 </div>
@@ -207,6 +207,13 @@
         <div class="live-indicators" id="liveIndicators"></div>
     </div>
 
+    <script type="importmap">
+    {
+        "imports": {
+            "canvas-confetti": "https://cdn.skypack.dev/canvas-confetti"
+        }
+    }
+    </script>
     <script src="https://cdn.socket.io/4.0.1/socket.io.min.js"></script>
     <script type="module" src="app.js"></script>
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>

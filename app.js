@@ -9,6 +9,8 @@ class ASCIIStream {
         this.canvas = null;
         this.ctx = null;
         this.animationId = null;
+        this.currentStreamId = null; // The ID of the stream this client is broadcasting
+        this.currentViewingStreamId = null; // The ID of the stream this client is watching
         
         this.init();
     }
@@ -52,7 +54,9 @@ class ASCIIStream {
         document.getElementById('startStreamBtn').addEventListener('click', () => this.startStream());
         document.getElementById('stopStreamBtn').addEventListener('click', () => this.stopStream());
 
-        // Chat
+        // Modal and Chat controls
+        document.getElementById('closeViewerBtn').addEventListener('click', () => this.closeViewer());
+        document.getElementById('sendChatBtn').addEventListener('click', () => this.sendChat());
         document.getElementById('chatInput').addEventListener('keypress', (e) => {
             if (e.key === 'Enter') this.sendChat();
         });
@@ -60,7 +64,24 @@ class ASCIIStream {
         // User profile
         this.updateUserProfile();
 
-        // Socket.io room events
+        // Central message handler
+        this.room.onmessage = (event) => {
+            const data = event.data;
+            if (!this.currentViewingStreamId || data.streamId !== this.currentViewingStreamId) {
+                return;
+            }
+
+            switch (data.type) {
+                case 'asciiData':
+                    const asciiContainer = document.getElementById('asciiContainer');
+                    asciiContainer.textContent = data.data;
+                    break;
+                case 'chat':
+                    this.addChatMessage(data);
+                    break;
+            }
+        };
+
         this.room.subscribeRoomState((state) => {
             this.handleRoomUpdate(state);
         });
@@ -78,7 +99,7 @@ class ASCIIStream {
         document.querySelector(`[data-tab="${tabName}"]`).classList.add('active');
     }
 
-    async loadStreams() {
+    loadStreams() {
         const streamsGrid = document.getElementById('streamsGrid');
         const streams = this.room.roomState.streams ? Object.values(this.room.roomState.streams).filter(s => s) : [];
 
@@ -94,11 +115,11 @@ class ASCIIStream {
         }
 
         streamsGrid.innerHTML = streams.map(stream => `
-            <div class="stream-card" onclick="app.joinStream('${stream.id}')">
+            <div class="stream-card" data-stream-id="${stream.id}">
                 <div class="stream-preview live">
                     <span class="live-badge">LIVE</span>
-                    <div class="ascii-demo">
-                        ${this.generateASCIIPreview(stream.title)}
+                    <div class="ascii-demo" style="font-family: monospace; color: #00ff88; font-size: 10px; line-height: 1.1; text-align: center; white-space: pre; padding: 1rem; overflow: hidden;">
+${this.generateASCIIPreview(stream.title)}
                     </div>
                 </div>
                 <div class="stream-info">
@@ -110,6 +131,13 @@ class ASCIIStream {
                 </div>
             </div>
         `).join('');
+
+        // Add event listeners programmatically
+        document.querySelectorAll('.stream-card').forEach(card => {
+            card.addEventListener('click', () => {
+                this.joinStream(card.dataset.streamId);
+            });
+        });
     }
 
     getViewerCount(streamId) {
@@ -118,16 +146,16 @@ class ASCIIStream {
     }
 
     generateASCIIPreview(title) {
-        return `<div style="font-family: monospace; color: #00ff88; font-size: 10px; line-height: 1; text-align: center; white-space: pre;">
-╭────────────────╮
-│      ▄██▄      │
-│    ▄██████▄    │
-│   ██████████   │
-│   ██████████   │
-│    ▀██████▀    │
-│      ▀██▀      │
-╰────────────────╯
-</div>`;
+        // Simple ASCII art, can be expanded
+        const art = `
+  .::.
+ '::::'
+   ::
+   ::
+   ::
+   ..
+        `;
+        return art.trim();
     }
 
     async startStream() {
@@ -141,13 +169,14 @@ class ASCIIStream {
 
             // Create stream in room state
             const streamId = this.generateStreamId();
-            const streamsUpdate = {...this.room.roomState.streams};
+            const streamerUsername = this.room.peers[this.room.clientId]?.username || 'User';
+
+            const streamsUpdate = {...(this.room.roomState.streams || {})};
             streamsUpdate[streamId] = {
                 id: streamId,
                 title,
                 description,
-                streamer: this.room.peers[this.room.clientId]?.username || 'User',
-                viewers: 0,
+                streamer: streamerUsername,
                 started: Date.now()
             };
 
@@ -166,148 +195,148 @@ class ASCIIStream {
             this.currentStreamId = streamId;
             
             // Start ASCII generation
-            this.startASCII();
+            this.startASCIIGenerationLoop();
             
             // Update UI
             document.getElementById('startStreamBtn').classList.add('hidden');
             document.getElementById('stopStreamBtn').classList.remove('hidden');
             
             this.showTab('browse');
-            this.loadStreams();
 
         } catch (error) {
             console.error('Failed to start stream:', error);
-            alert('Failed to access camera/screen');
+            alert(`Failed to access camera/screen. Please ensure you've granted permissions. Error: ${error.message}`);
         }
     }
 
     async getMediaStream(source) {
+        if (!navigator.mediaDevices) {
+            throw new Error('Media devices not supported on this browser.');
+        }
+
         let stream;
-        
+        const videoConstraints = {
+            width: { ideal: 320 },
+            height: { ideal: 240 },
+            frameRate: { ideal: 15 }
+        };
+
         try {
-            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-                throw new Error('Media devices not supported');
-            }
-
-            const constraints = {
-                video: {
-                    width: 320,
-                    height: 240,
-                    frameRate: 15
-                },
-                audio: false
-            };
-
             switch (source) {
                 case 'screen':
-                    if (navigator.mediaDevices.getDisplayMedia) {
-                        stream = await navigator.mediaDevices.getDisplayMedia({
-                            video: { width: 640, height: 360 }
-                        });
-                    } else {
-                        throw new Error('Screen capture not supported');
+                    if (!navigator.mediaDevices.getDisplayMedia) {
+                        throw new Error('Screen capture not supported on this browser.');
                     }
+                    stream = await navigator.mediaDevices.getDisplayMedia({ video: videoConstraints });
                     break;
-                case 'custom':
                 case 'camera':
                 default:
-                    stream = await navigator.mediaDevices.getUserMedia(constraints);
+                     if (!navigator.mediaDevices.getUserMedia) {
+                        throw new Error('Camera access not supported on this browser.');
+                    }
+                    stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints });
             }
         } catch (error) {
-            console.error('Failed to access media:', error);
-            // Fallback to demo stream with placeholder video
+            console.error('Failed to access media, creating demo stream:', error);
             stream = this.createDemoMediaStream();
         }
 
         this.mediaStream = stream;
         this.video = document.createElement('video');
         this.video.srcObject = stream;
+        this.video.muted = true; // prevent local audio feedback
         this.video.play();
         
-        // Create hidden canvas for processing
         this.canvas = document.createElement('canvas');
-        this.canvas.width = 640;
-        this.canvas.height = 360;
-        this.ctx = this.canvas.getContext('2d');
+        this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
 
-        // Create ASCII canvas preview
-        this.createASCIICanvas();
+        // Wait for video to have dimensions
+        return new Promise((resolve) => {
+            this.video.onloadedmetadata = () => {
+                this.canvas.width = this.video.videoWidth;
+                this.canvas.height = this.video.videoHeight;
+                resolve();
+            };
+        });
     }
 
     createDemoMediaStream() {
-        // Create a canvas-based demo stream for testing
         const canvas = document.createElement('canvas');
+        canvas.width = 320;
+        canvas.height = 240;
         const ctx = canvas.getContext('2d');
         const stream = canvas.captureStream(15);
         
-        setInterval(() => {
+        const draw = () => {
             ctx.fillStyle = '#000';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
             
             const time = Date.now() / 1000;
-            const circles = 3;
+            const circles = 5;
             for (let i = 0; i < circles; i++) {
                 ctx.beginPath();
+                const radius = 10 + Math.sin(time * 2 + i) * 8;
                 ctx.arc(
-                    Math.sin(time + i) * 50 + 160,
-                    Math.cos(time + i) * 50 + 120,
-                    20 + Math.sin(time * 2 + i) * 10,
+                    canvas.width / 2 + Math.sin(time + i) * (canvas.width / 3),
+                    canvas.height / 2 + Math.cos(time + i * 1.5) * (canvas.height / 3),
+                    radius,
                     0,
                     Math.PI * 2
                 );
-                ctx.fillStyle = `hsl(${i * 120 + (time * 50) % 360}, 70%, 50%)`;
+                ctx.fillStyle = `hsl(${(i * 72 + time * 30) % 360}, 80%, 60%)`;
                 ctx.fill();
             }
-        }, 1000 / 15);
+        };
+        setInterval(draw, 1000 / 15);
         
         return stream;
     }
 
-    createASCIICanvas() {
+    startASCIIGenerationLoop() {
         const updateASCII = () => {
-            if (!this.isStreaming) return;
+            if (!this.isStreaming || !this.video || !this.ctx) {
+                this.animationId = null;
+                return;
+            };
             
-            // Draw video frame to hidden canvas
-            if (this.video && this.ctx) {
-                this.ctx.drawImage(this.video, 0, 0, this.canvas.width, this.canvas.height);
-                
-                // Convert to ASCII
-                const imageData = this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height);
-                const ascii = this.imageDataToASCII(imageData);
-                
-                // Broadcast ASCII to all peers
-                this.room.send({
-                    type: 'asciiData',
-                    streamId: this.currentStreamId,
-                    data: ascii,
-                    timestamp: Date.now()
-                });
-            }
+            this.ctx.drawImage(this.video, 0, 0, this.canvas.width, this.canvas.height);
+            const imageData = this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height);
+            const ascii = this.imageDataToASCII(imageData);
+            
+            this.room.send({
+                type: 'asciiData',
+                streamId: this.currentStreamId,
+                data: ascii
+            });
             
             this.animationId = requestAnimationFrame(updateASCII);
         };
         
-        updateASCII();
+        if (this.animationId) cancelAnimationFrame(this.animationId);
+        this.animationId = requestAnimationFrame(updateASCII);
     }
 
     imageDataToASCII(imageData) {
-        const density = document.getElementById('asciiDensity').value;
+        const density = parseInt(document.getElementById('asciiDensity').value, 10);
         const chars = document.getElementById('asciiChars').value;
-        const fontSize = document.getElementById('fontSize').value;
         
         const width = imageData.width;
         const height = imageData.height;
-        const step = Math.max(1, Math.floor(density / 10));
+        // Map density (20-100) to pixel skip (e.g., 10-2)
+        const step = Math.floor(12 - (density / 10));
         
         let ascii = '';
         
         for (let y = 0; y < height; y += step) {
-            for (let x = 0; x < width; x += step) {
-                const idx = (y * width + x) * 4;
-                const avg = (imageData.data[idx] + imageData.data[idx + 1] + imageData.data[idx + 2]) / 3;
-                const brightness = avg / 255;
-                const charIndex = Math.floor(brightness * (chars.length - 1));
-                ascii += chars[charIndex];
+            for (let x = 0; x < width; x += (step / 2)) { // Adjust for character aspect ratio
+                const i = (y * width + x) * 4;
+                const r = imageData.data[i];
+                const g = imageData.data[i + 1];
+                const b = imageData.data[i + 2];
+                const avg = (r + g + b) / 3;
+                
+                const charIndex = Math.floor((avg / 255) * (chars.length - 1));
+                ascii += chars.charAt(charIndex);
             }
             ascii += '\n';
         }
@@ -328,71 +357,104 @@ class ASCIIStream {
             this.animationId = null;
         }
 
-        // Remove stream from room state
-        const streamsUpdate = {...this.room.roomState.streams};
-        streamsUpdate[this.currentStreamId] = null;
-        this.room.updateRoomState({
-            streams: streamsUpdate
-        });
-
-        // Update presence
+        if(this.currentStreamId) {
+            const streamsUpdate = {...this.room.roomState.streams};
+            streamsUpdate[this.currentStreamId] = null;
+            this.room.updateRoomState({
+                streams: streamsUpdate
+            });
+        }
+        
         this.room.updatePresence({
             isStreaming: false,
             streamId: null,
             streamTitle: null
         });
 
-        // Reset UI
         document.getElementById('startStreamBtn').classList.remove('hidden');
         document.getElementById('stopStreamBtn').classList.add('hidden');
         
         this.currentStreamId = null;
-        this.loadStreams();
     }
 
     joinStream(streamId) {
         const stream = this.room.roomState.streams?.[streamId];
-        if (!stream) return;
+        if (!stream) {
+            alert("Stream not found or has ended.");
+            return;
+        }
+
+        this.currentViewingStreamId = streamId;
 
         document.getElementById('viewerTitle').textContent = stream.title;
         document.getElementById('streamerName').textContent = stream.streamer;
         document.getElementById('streamModal').style.display = 'block';
+        document.getElementById('asciiContainer').textContent = 'Connecting to stream...';
+        document.getElementById('chatMessages').innerHTML = '';
         
-        // Join stream presence
         this.room.updatePresence({
             watching: streamId
         });
-
-        // Listen for ASCII updates
-        this.room.onmessage = (event) => {
-            if (event.data.type === 'asciiData' && event.data.streamId === streamId) {
-                document.getElementById('asciiContainer').innerHTML = `<div style="font-family: 'JetBrains Mono', monospace; line-height: 1; font-size: 12px;">${event.data.data}</div>`;
-            }
-        };
-
-        // Send chat join message
+        
+        const myUsername = this.room.peers[this.room.clientId]?.username || 'Guest';
         this.room.send({
             type: 'chat',
             streamId,
-            message: `User joined the stream`,
+            message: `${myUsername} joined the stream.`,
             system: true
         });
+    }
+
+    closeViewer() {
+        document.getElementById('streamModal').style.display = 'none';
+        
+        const myUsername = this.room.peers[this.room.clientId]?.username || 'Guest';
+        if (this.currentViewingStreamId) {
+             this.room.send({
+                type: 'chat',
+                streamId: this.currentViewingStreamId,
+                message: `${myUsername} left the stream.`,
+                system: true
+            });
+        }
+        
+        this.currentViewingStreamId = null;
+        this.room.updatePresence({ watching: null });
     }
 
     sendChat() {
         const input = document.getElementById('chatInput');
         const message = input.value.trim();
         
-        if (!message || !this.currentStreamId) return;
+        if (!message || !this.currentViewingStreamId) return;
 
         this.room.send({
             type: 'chat',
-            streamId: this.currentStreamId,
+            streamId: this.currentViewingStreamId,
             message,
             username: this.room.peers[this.room.clientId]?.username || 'User'
         });
 
         input.value = '';
+    }
+
+    addChatMessage(data) {
+        const chatMessages = document.getElementById('chatMessages');
+        const messageEl = document.createElement('div');
+        messageEl.classList.add('chat-message');
+        
+        if (data.system) {
+            messageEl.classList.add('system');
+            messageEl.innerHTML = `<span class="message-text">${data.message}</span>`;
+        } else {
+            messageEl.innerHTML = `
+                <span class="message-author">${data.username}:</span>
+                <span class="message-text">${data.message}</span>
+            `;
+        }
+        
+        chatMessages.appendChild(messageEl);
+        chatMessages.scrollTop = chatMessages.scrollHeight; // Auto-scroll
     }
 
     generateStreamId() {
@@ -404,23 +466,18 @@ class ASCIIStream {
     }
 
     handlePresenceUpdate(presence) {
-        // Update viewer counts for all streams on browse page
-        const streams = this.room.roomState.streams ? Object.values(this.room.roomState.streams).filter(s => s) : [];
-        streams.forEach(stream => {
+        Object.keys(this.room.roomState.streams || {}).forEach(streamId => {
+            const stream = this.room.roomState.streams[streamId];
+            if (!stream) return;
             const viewerCountEl = document.getElementById(`viewers-${stream.id}`);
             if(viewerCountEl) {
                 viewerCountEl.textContent = `${this.getViewerCount(stream.id)} watching`;
             }
         });
         
-        // Update viewer count in modal if open
-        const modal = document.getElementById('streamModal');
-        if (modal.style.display === 'block') {
-            const myPresence = this.room.presence[this.room.clientId];
-            if (myPresence && myPresence.watching) {
-                 const viewers = this.getViewerCount(myPresence.watching);
-                 document.getElementById('viewerCount').textContent = viewers;
-            }
+        if (this.currentViewingStreamId) {
+            const viewers = this.getViewerCount(this.currentViewingStreamId);
+            document.getElementById('viewerCount').textContent = viewers;
         }
     }
 
@@ -454,10 +511,5 @@ class ASCIIStream {
 // Initialize app
 const app = new ASCIIStream();
 
-// Global functions for onclick handlers
+// Expose to window for debugging and simple inline calls if needed in the future
 window.app = app;
-window.showTab = (tab) => app.showTab(tab);
-window.closeViewer = () => {
-    document.getElementById('streamModal').style.display = 'none';
-    app.room.updatePresence({ watching: null });
-};
