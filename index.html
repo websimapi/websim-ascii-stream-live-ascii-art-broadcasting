@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ASCII Stream - Live ASCII Art Broadcasting</title>
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="header">
+            <div class="header-content">
+                <h1 class="logo">
+                    <span class="ascii-logo">
+                        ▄█▄  █▀█ █▄▀ █▀█ █▄░█
+                    </span>
+                    <span class="logo-text">ASCII STREAM</span>
+                </h1>
+                <nav class="nav">
+                    <button class="nav-btn active" data-tab="browse">Browse</button>
+                    <button class="nav-btn" data-tab="create">Create Stream</button>
+                    <button class="nav-btn" data-tab="profile">Profile</button>
+                </nav>
+                <div class="user-info" id="userInfo">
+                    <div class="user-avatar">
+                        <span id="userInitial">?</span>
+                    </div>
+                    <span id="username">Guest</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Browse Streams Tab -->
+            <div class="tab-content active" id="browseTab">
+                <div class="streams-grid" id="streamsGrid">
+                    <div class="empty-state">
+                        <div class="empty-icon">🎥</div>
+                        <h3>No live streams</h3>
+                        <p>Be the first to start streaming!</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Create Stream Tab -->
+            <div class="tab-content" id="createTab">
+                <div class="create-stream-container">
+                    <h2>Create New Stream</h2>
+                    
+                    <div class="stream-setup">
+                        <div class="stream-config">
+                            <label>
+                                Stream Title
+                                <input type="text" id="streamTitle" placeholder="Epic ASCII Gaming Session" maxlength="100">
+                            </label>
+                            
+                            <label>
+                                Description
+                                <textarea id="streamDescription" placeholder="Describe your stream..." rows="3"></textarea>
+                            </label>
+                            
+                            <label>
+                                Stream Source
+                                <select id="streamSource">
+                                    <option value="camera">Camera (Phone/Computer)</option>
+                                    <option value="screen">Screen Share</option>
+                                    <option value="custom">Custom Input</option>
+                                </select>
+                            </label>
+                            
+                            <div class="ascii-settings">
+                                <label>
+                                    ASCII Density
+                                    <input type="range" id="asciiDensity" min="20" max="100" value="50">
+                                    <span id="densityValue">50</span>
+                                </label>
+                                
+                                <label>
+                                    Characters
+                                    <select id="asciiChars">
+                                        <option value=" .:ilwW">Simple</option>
+                                        <option value=" @#S%?*+;:,.">Medium</option>
+                                        <option value=" ░▒▓█▄▀▌▐">Blocks</option>
+                                        <option value=" @$#%8B&WM*oahkbdpqwmZO0QLCJUYXzcvunxrjft/\|()1{}[]?-_+~<>i!lI;:,'^`'.">Complex</option>
+                                    </select>
+                                </label>
+                                
+                                <label>
+                                    Font Size
+                                    <input type="range" id="fontSize" min="8" max="16" value="12">
+                                    <span id="fontSizeValue">12px</span>
+                                </label>
+                            </div>
+                        </div>
+                        
+                        <div class="preview-area">
+                            <h3>Live Preview</h3>
+                            <div class="ascii-preview" id="asciiPreview">
+                                <div class="preview-placeholder">
+                                    <span>📹</span>
+                                    <p>Click "Start Stream" to begin</p>
+                                </div>
+                            </div>
+                            
+                            <div class="stream-controls">
+                                <button class="btn btn-primary" id="startStreamBtn">
+                                    <span class="btn-icon">🟢</span>
+                                    Start Streaming
+                                </button>
+                                <button class="btn btn-danger hidden" id="stopStreamBtn">
+                                    <span class="btn-icon">⏹️</span>
+                                    Stop Streaming
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Profile Tab -->
+            <div class="tab-content" id="profileTab">
+                <div class="profile-container">
+                    <div class="profile-header">
+                        <div class="profile-avatar">
+                            <span id="profileInitial">?</span>
+                        </div>
+                        <div class="profile-info">
+                            <h2 id="profileUsername">User</h2>
+                            <p id="profileEmail">user@ascii.stream</p>
+                            <div class="profile-stats">
+                                <div class="stat">
+                                    <span class="stat-number" id="userStreams">0</span>
+                                    <span class="stat-label">Streams</span>
+                                </div>
+                                <div class="stat">
+                                    <span class="stat-number" id="userFollowers">0</span>
+                                    <span class="stat-label">Followers</span>
+                                </div>
+                                <div class="stat">
+                                    <span class="stat-number" id="userFollowing">0</span>
+                                    <span class="stat-label">Following</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="my-streams">
+                        <h3>My Past Streams</h3>
+                        <div class="my-streams-grid" id="myStreamsGrid">
+                            <p>No streams yet. <button onclick="showTab('create')" class="link-btn">Start your first stream!</button></p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Stream Viewer Modal -->
+            <div class="modal" id="streamModal">
+                <div class="modal-content stream-viewer">
+                    <div class="modal-header">
+                        <h3 id="viewerTitle">Stream Title</h3>
+                        <button class="close-btn" onclick="closeViewer()">×</button>
+                    </div>
+                    
+                    <div class="stream-player">
+                        <div class="ascii-container" id="asciiContainer">
+                            <!-- ASCII output will be rendered here -->
+                        </div>
+                        
+                        <div class="stream-overlay">
+                            <div class="viewer-count">
+                                <span id="viewerCount">0</span> watching
+                            </div>
+                            <div class="streamer-info">
+                                <span id="streamerName">Streamer</span>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="chat-section">
+                        <div class="chat-messages" id="chatMessages">
+                            <div class="chat-message system">
+                                <span class="message-text">Welcome to the stream!</span>
+                            </div>
+                        </div>
+                        
+                        <div class="chat-input">
+                            <input type="text" id="chatInput" placeholder="Type a message..." maxlength="200">
+                            <button class="send-btn" onclick="sendChat()">Send</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Connection Status -->
+        <div class="connection-status" id="connectionStatus">
+            <div class="status-indicator">
+                <span class="status-dot" id="statusDot"></span>
+                <span id="statusText">Connecting...</span>
+            </div>
+        </div>
+
+        <!-- Floating Stream Indicators -->
+        <div class="live-indicators" id="liveIndicators"></div>
+    </div>
+
+    <script src="https://cdn.socket.io/4.0.1/socket.io.min.js"></script>
+    <script type="module" src="app.js"></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+</body>
+</html>
+
