@@ -21,6 +21,13 @@ class ASCIIStream {
         this.updateUserProfile();
         
         this.loadStreams();
+
+        this.room.updatePresence({
+            watching: null,
+            isStreaming: false,
+            streamId: null,
+            streamTitle: null,
+        });
     }
 
     setupEventListeners() {
@@ -73,24 +80,9 @@ class ASCIIStream {
 
     async loadStreams() {
         const streamsGrid = document.getElementById('streamsGrid');
-        
-        // Mock live streams
-        const mockStreams = [
-            {
-                id: 'stream_12345',
-                title: 'Pixel Art Creation',
-                streamer: 'pixelMaster',
-                viewers: 12
-            },
-            {
-                id: 'stream_67890',
-                title: 'Retro Gaming',
-                streamer: 'retroGamer',
-                viewers: 8
-            }
-        ];
+        const streams = this.room.roomState.streams ? Object.values(this.room.roomState.streams).filter(s => s) : [];
 
-        if (mockStreams.length === 0) {
+        if (streams.length === 0) {
             streamsGrid.innerHTML = `
                 <div class="empty-state" style="grid-column: 1/-1">
                     <div class="empty-icon">🎥</div>
@@ -101,7 +93,7 @@ class ASCIIStream {
             return;
         }
 
-        streamsGrid.innerHTML = mockStreams.map(stream => `
+        streamsGrid.innerHTML = streams.map(stream => `
             <div class="stream-card" onclick="app.joinStream('${stream.id}')">
                 <div class="stream-preview live">
                     <span class="live-badge">LIVE</span>
@@ -113,24 +105,29 @@ class ASCIIStream {
                     <h3 class="stream-title">${stream.title}</h3>
                     <div class="stream-meta">
                         <span>${stream.streamer}</span>
-                        <span>${stream.viewers} watching</span>
+                        <span id="viewers-${stream.id}">${this.getViewerCount(stream.id)} watching</span>
                     </div>
                 </div>
             </div>
         `).join('');
     }
 
+    getViewerCount(streamId) {
+        if (!this.room.presence) return 0;
+        return Object.values(this.room.presence).filter(p => p && p.watching === streamId).length;
+    }
+
     generateASCIIPreview(title) {
-        return `<div style="font-family: monospace; color: #00ff88; font-size: 10px; line-height: 1;">
-╭───────────────╮
-│     ▄██▄    │
-│   ▄████████   │
-│  ██████████  │
-│   █████████   │
-│    ██████    │
-│      ██      │
-╰───────────────╯
-        </div>`;
+        return `<div style="font-family: monospace; color: #00ff88; font-size: 10px; line-height: 1; text-align: center; white-space: pre;">
+╭────────────────╮
+│      ▄██▄      │
+│    ▄██████▄    │
+│   ██████████   │
+│   ██████████   │
+│    ▀██████▀    │
+│      ▀██▀      │
+╰────────────────╯
+</div>`;
     }
 
     async startStream() {
@@ -144,17 +141,18 @@ class ASCIIStream {
 
             // Create stream in room state
             const streamId = this.generateStreamId();
+            const streamsUpdate = {...this.room.roomState.streams};
+            streamsUpdate[streamId] = {
+                id: streamId,
+                title,
+                description,
+                streamer: this.room.peers[this.room.clientId]?.username || 'User',
+                viewers: 0,
+                started: Date.now()
+            };
+
             this.room.updateRoomState({
-                streams: {
-                    [streamId]: {
-                        id: streamId,
-                        title,
-                        description,
-                        streamer: this.room.peers[this.room.clientId]?.username || 'User',
-                        viewers: 0,
-                        started: Date.now()
-                    }
-                }
+                streams: streamsUpdate
             });
 
             // Update presence to show streaming
@@ -331,10 +329,10 @@ class ASCIIStream {
         }
 
         // Remove stream from room state
+        const streamsUpdate = {...this.room.roomState.streams};
+        streamsUpdate[this.currentStreamId] = null;
         this.room.updateRoomState({
-            streams: {
-                [this.currentStreamId]: null
-            }
+            streams: streamsUpdate
         });
 
         // Update presence
@@ -402,24 +400,53 @@ class ASCIIStream {
     }
 
     handleRoomUpdate(state) {
-        if (state.streams) {
-            this.loadStreams();
-        }
+        this.loadStreams();
     }
 
     handlePresenceUpdate(presence) {
-        // Update viewer counts based on who's watching what
-        const viewers = Object.values(presence).filter(p => p.watching === this.currentStreamId).length;
-        document.getElementById('viewerCount').textContent = viewers;
+        // Update viewer counts for all streams on browse page
+        const streams = this.room.roomState.streams ? Object.values(this.room.roomState.streams).filter(s => s) : [];
+        streams.forEach(stream => {
+            const viewerCountEl = document.getElementById(`viewers-${stream.id}`);
+            if(viewerCountEl) {
+                viewerCountEl.textContent = `${this.getViewerCount(stream.id)} watching`;
+            }
+        });
+        
+        // Update viewer count in modal if open
+        const modal = document.getElementById('streamModal');
+        if (modal.style.display === 'block') {
+            const myPresence = this.room.presence[this.room.clientId];
+            if (myPresence && myPresence.watching) {
+                 const viewers = this.getViewerCount(myPresence.watching);
+                 document.getElementById('viewerCount').textContent = viewers;
+            }
+        }
     }
 
     updateUserProfile() {
         const userInfo = this.room.peers[this.room.clientId];
         if (userInfo) {
-            document.getElementById('userInitial').textContent = userInfo.username?.[0]?.toUpperCase() || '?';
-            document.getElementById('username').textContent = userInfo.username || 'User';
-            document.getElementById('profileInitial').textContent = userInfo.username?.[0]?.toUpperCase() || '?';
-            document.getElementById('profileUsername').textContent = userInfo.username || 'User';
+            const username = userInfo.username || 'User';
+            const avatarUrl = userInfo.avatarUrl;
+            
+            // Header user info
+            document.getElementById('username').textContent = username;
+            const headerAvatar = document.getElementById('headerAvatar');
+            if (avatarUrl) {
+                headerAvatar.innerHTML = `<img src="${avatarUrl}" alt="${username}'s avatar">`;
+            } else {
+                headerAvatar.innerHTML = `<span id="userInitial">${username?.[0]?.toUpperCase() || '?'}</span>`;
+            }
+            
+            // Profile tab info
+            document.getElementById('profileUsername').textContent = username;
+            const profileAvatarContainer = document.getElementById('profileAvatarContainer');
+             if (avatarUrl) {
+                profileAvatarContainer.innerHTML = `<img src="${avatarUrl}" alt="${username}'s avatar">`;
+            } else {
+                profileAvatarContainer.innerHTML = `<span id="profileInitial">${username?.[0]?.toUpperCase() || '?'}</span>`;
+            }
         }
     }
 }
